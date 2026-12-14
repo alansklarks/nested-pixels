@@ -1,10 +1,51 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { AuthenticationModule } from '@nestjs/authentication';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { validateEnv } from './config/env.js';
+import { PrismaModule } from './prisma/prisma.module.js';
+import { RedisModule } from './redis/redis.module.js';
+import { UsersModule } from './users/users.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { CanvasStateModule } from './canvas/canvas-state.module.js';
+import { CanvasModule } from './canvas/canvas.module.js';
+import { PixelsModule } from './pixels/pixels.module.js';
+import { PresenceModule } from './presence/presence.module.js';
+import { HealthModule } from './health/health.module.js';
 
 @Module({
-  imports: [],
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validate: validateEnv,
+    }),
+    AuthenticationModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        accessToken: {
+          key: config.getOrThrow<string>('JWT_SECRET'),
+          issuer: 'pixel-canvas',
+          audience: 'pixel-canvas-web',
+          ttl: '7d',
+        },
+        refreshToken: false,
+      }),
+    }),
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
+    PrismaModule,
+    RedisModule,
+    UsersModule,
+    AuthModule,
+    CanvasStateModule,
+    PixelsModule,
+    PresenceModule,
+    HealthModule,
+    CanvasModule,
+  ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

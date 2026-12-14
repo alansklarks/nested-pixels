@@ -1,12 +1,17 @@
 import { Controller, Get } from '@nestjs/common';
-import { AppService } from './app.service.js';
+import { Public } from '@nestjs/authentication';
 
-@Controller()
+@Public()
+@Controller('api')
 export class AppController {
-  constructor(private readonly appService: AppService) {}
-
   @Get()
-  getHello(): string {
-    return this.appService.getHello();
+  info() {
+    return {
+      name: 'Pixel Canvas',
+      description: 'A shared 1000x1000 canvas, one pixel every 30 seconds.',
+      canvas: '/canvas',
+      websocket: '/canvas',
+      health: '/health',
+    };
   }
 }

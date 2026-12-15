@@ -131,10 +131,14 @@ describe('Pixel Canvas (e2e)', () => {
   }
 
   it('reports health and the public canvas', async () => {
-    const health = await request(app.getHttpServer()).get('/health').expect(200);
+    const health = await request(app.getHttpServer())
+      .get('/health')
+      .expect(200);
     expect(health.body.status).toBe('ok');
 
-    const canvas = await request(app.getHttpServer()).get('/canvas').expect(200);
+    const canvas = await request(app.getHttpServer())
+      .get('/canvas')
+      .expect(200);
     expect(canvas.body).toMatchObject({
       width: 1000,
       height: 1000,
@@ -212,7 +216,9 @@ describe('Pixel Canvas (e2e)', () => {
       .expect(200);
     expect(cooldown.body.remainingMs).toBeGreaterThan(0);
 
-    const canvas = await request(app.getHttpServer()).get('/canvas').expect(200);
+    const canvas = await request(app.getHttpServer())
+      .get('/canvas')
+      .expect(200);
     expect(canvas.body.pixels).toContainEqual([1, 1, 1]);
   });
 
@@ -232,7 +238,9 @@ describe('Pixel Canvas (e2e)', () => {
       .send({ x: 50, y: 60, color: 9 })
       .expect(201);
 
-    const canvas = await request(app.getHttpServer()).get('/canvas').expect(200);
+    const canvas = await request(app.getHttpServer())
+      .get('/canvas')
+      .expect(200);
     const pixel = (canvas.body.pixels as Array<[number, number, number]>).find(
       ([x, y]) => x === 50 && y === 60,
     );

@@ -155,7 +155,9 @@ export function App() {
       { x, y, color: selectedColor },
       (ack: PlaceAck) => {
         if (ack.ok) {
-          setCooldownUntil(Date.now() + (ack.placement?.cooldownMs ?? cooldownMs));
+          setCooldownUntil(
+            Date.now() + (ack.placement?.cooldownMs ?? cooldownMs),
+          );
           return;
         }
         if (ack.code === 'cooldown' && ack.remainingMs) {

@@ -7,4 +7,3 @@ declare module '@nestjs/authentication' {
     refreshTokens: false;
   }
 }
-

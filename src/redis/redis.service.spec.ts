@@ -32,6 +32,16 @@ describe('RedisService fallback', () => {
     await expect(redis.get('key')).resolves.toBeNull();
   });
 
+  it('reports pub/sub as unavailable in memory-only mode', async () => {
+    const redis = memoryOnly();
+    const handler = vi.fn();
+
+    await expect(redis.publish('channel', 'message')).resolves.toBeNull();
+    const unsubscribe = await redis.subscribe('channel', handler);
+    expect(unsubscribe).toBeTypeOf('function');
+    unsubscribe();
+  });
+
   it('stores hashes and removes fields', async () => {
     const redis = memoryOnly();
 

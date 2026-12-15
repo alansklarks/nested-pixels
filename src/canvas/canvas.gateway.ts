@@ -18,6 +18,7 @@ import { Public, WsAuthenticator } from '@nestjs/authentication';
 import type { Subscription } from 'rxjs';
 import type { Server, Socket } from 'socket.io';
 import { CanvasStateService } from './canvas-state.service.js';
+import { CanvasBroadcastService } from './canvas-broadcast.service.js';
 import { CooldownException } from '../pixels/cooldown.exception.js';
 import { PixelEventsService } from '../pixels/pixel-events.service.js';
 import { PixelsService } from '../pixels/pixels.service.js';
@@ -56,7 +57,11 @@ const MESSAGE_LIMIT = 20;
   cors: { origin: true, credentials: true },
 })
 export class CanvasGateway
-  implements OnGatewayConnection, OnGatewayDisconnect, OnModuleInit, OnModuleDestroy
+  implements
+    OnGatewayConnection,
+    OnGatewayDisconnect,
+    OnModuleInit,
+    OnModuleDestroy
 {
   private readonly logger = new Logger(CanvasGateway.name);
   private subscription?: Subscription;
@@ -70,20 +75,37 @@ export class CanvasGateway
     private readonly pixels: PixelsService,
     private readonly pixelEvents: PixelEventsService,
     private readonly presence: PresenceService,
+    private readonly broadcast: CanvasBroadcastService,
   ) {}
 
-  onModuleInit(): void {
+  async onModuleInit(): Promise<void> {
+    await this.broadcast.start();
+    this.broadcast.on((event) => {
+      if (event.type === 'pixel:placed') {
+        this.server?.emit('pixel:placed', event.payload);
+      } else {
+        this.server?.emit('presence:update', event.payload);
+      }
+    });
+
     // Both the WebSocket handler and POST /pixels go through PixelsService,
     // so listening to its events keeps every connected client in sync
     // whichever transport placed the pixel.
     this.subscription = this.pixelEvents.placed$.subscribe((event) => {
-      this.server?.emit('pixel:placed', {
-        x: event.x,
-        y: event.y,
-        color: event.color,
-        username: event.username,
-        placedAt: event.placedAt.toISOString(),
-      });
+      void this.broadcast
+        .emit({
+          type: 'pixel:placed',
+          payload: {
+            x: event.x,
+            y: event.y,
+            color: event.color,
+            username: event.username,
+            placedAt: event.placedAt.toISOString(),
+          },
+        })
+        .catch((error: unknown) => {
+          this.logger.warn(`Could not broadcast pixel: ${String(error)}`);
+        });
     });
   }
 
@@ -118,7 +140,10 @@ export class CanvasGateway
         user: user ?? null,
         cooldown,
       });
-      this.server.emit('presence:update', { online });
+      await this.broadcast.emit({
+        type: 'presence:update',
+        payload: { online },
+      });
     } catch (error) {
       this.logger.error(
         `Could not initialise a canvas connection: ${String(error)}`,
@@ -130,9 +155,14 @@ export class CanvasGateway
   async handleDisconnect(client: CanvasSocket): Promise<void> {
     try {
       const online = await this.presence.remove(client.id);
-      this.server.emit('presence:update', { online });
+      await this.broadcast.emit({
+        type: 'presence:update',
+        payload: { online },
+      });
     } catch (error) {
-      this.logger.warn(`Could not remove a disconnected socket: ${String(error)}`);
+      this.logger.warn(
+        `Could not remove a disconnected socket: ${String(error)}`,
+      );
     }
   }
 

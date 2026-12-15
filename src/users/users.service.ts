@@ -32,7 +32,9 @@ export class UsersService {
     const user = await this.prisma.user.findUnique({
       where: { email: normalizeEmail(email) },
     });
-    return user ? { user: toPublicUser(user), passwordHash: user.passwordHash } : null;
+    return user
+      ? { user: toPublicUser(user), passwordHash: user.passwordHash }
+      : null;
   }
 
   async create(input: {
@@ -67,7 +69,10 @@ export class UsersService {
     }
   }
 
-  async updatePasswordHash(userId: string, passwordHash: string): Promise<void> {
+  async updatePasswordHash(
+    userId: string,
+    passwordHash: string,
+  ): Promise<void> {
     await this.prisma.user.update({
       where: { id: userId },
       data: { passwordHash },

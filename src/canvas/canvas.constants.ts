@@ -20,6 +20,8 @@ export const PALETTE = [
 
 export const CANVAS_WIDTH = 1000;
 export const CANVAS_HEIGHT = 1000;
+/** Side length of one cached canvas chunk. */
+export const CANVAS_CHUNK_SIZE = 50;
 export const DEFAULT_PIXEL_COOLDOWN_MS = 30_000;
 
 export type ColorIndex = number;

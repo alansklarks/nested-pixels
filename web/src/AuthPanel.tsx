@@ -116,7 +116,9 @@ export function AuthPanel({
             Password
             <input
               type="password"
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              autoComplete={
+                mode === 'login' ? 'current-password' : 'new-password'
+              }
               minLength={8}
               maxLength={128}
               value={password}

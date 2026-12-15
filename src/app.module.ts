@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthenticationModule } from '@nestjs/authentication';
@@ -14,6 +14,8 @@ import { CanvasModule } from './canvas/canvas.module.js';
 import { PixelsModule } from './pixels/pixels.module.js';
 import { PresenceModule } from './presence/presence.module.js';
 import { HealthModule } from './health/health.module.js';
+import { JobsModule } from './jobs/jobs.module.js';
+import { RequestLoggerMiddleware } from './monitoring/request-logger.middleware.js';
 
 @Module({
   imports: [
@@ -42,9 +44,14 @@ import { HealthModule } from './health/health.module.js';
     PixelsModule,
     PresenceModule,
     HealthModule,
+    JobsModule,
     CanvasModule,
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(RequestLoggerMiddleware).forRoutes('*');
+  }
+}

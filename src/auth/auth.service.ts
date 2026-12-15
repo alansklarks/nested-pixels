@@ -53,7 +53,9 @@ export class AuthService {
     return { ...(await this.issue(found.user.id)), user: found.user };
   }
 
-  private issue(userId: string): Promise<{ accessToken: string; expiresIn: number }> {
+  private issue(
+    userId: string,
+  ): Promise<{ accessToken: string; expiresIn: number }> {
     return this.tokens.issue(userId, { method: 'password' });
   }
 }

@@ -136,7 +136,8 @@ export function CanvasBoard({
 
     const hover = hoverRef.current;
     if (hover && optionsRef.current.canPlace) {
-      const color = optionsRef.current.palette[optionsRef.current.selectedColor];
+      const color =
+        optionsRef.current.palette[optionsRef.current.selectedColor];
       context.fillStyle = color ?? '#ffffff';
       context.globalAlpha = 0.55;
       context.fillRect(
@@ -395,7 +396,11 @@ export function CanvasBoard({
         <button type="button" onClick={() => zoomBy(1.4)} aria-label="Zoom in">
           +
         </button>
-        <button type="button" onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom out">
+        <button
+          type="button"
+          onClick={() => zoomBy(1 / 1.4)}
+          aria-label="Zoom out"
+        >
           −
         </button>
         <button type="button" className="fit" onClick={fit}>

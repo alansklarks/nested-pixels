@@ -22,15 +22,20 @@ interface MemoryValue {
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   private readonly client: Redis | null;
+  private readonly subscriber: Redis | null;
   private readonly values = new Map<string, MemoryValue>();
   private readonly hashes = new Map<string, Map<string, string>>();
+  private readonly handlers = new Map<string, Set<(message: string) => void>>();
+  private readonly subscribedChannels = new Set<string>();
   private connecting: Promise<boolean> | null = null;
+  private subscriberConnecting: Promise<boolean> | null = null;
   private retryAt = 0;
 
   constructor(config: ConfigService) {
     const url = config.get<string>('REDIS_URL');
     if (!url) {
       this.client = null;
+      this.subscriber = null;
       this.logger.log('REDIS_URL is not set: using in-memory presence/cache');
       return;
     }
@@ -45,6 +50,25 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`Redis error: ${error.message}`);
       this.retryAt = Date.now() + 30_000;
     });
+
+    this.subscriber = new Redis(url, {
+      lazyConnect: true,
+      enableOfflineQueue: false,
+      maxRetriesPerRequest: 1,
+      retryStrategy: () => null,
+    });
+    this.subscriber.on('error', (error: Error) => {
+      this.logger.warn(`Redis subscriber error: ${error.message}`);
+    });
+    this.subscriber.on('message', (channel: string, message: string) => {
+      for (const handler of this.handlers.get(channel) ?? []) {
+        try {
+          handler(message);
+        } catch (error) {
+          this.logger.warn(`Redis message handler failed: ${String(error)}`);
+        }
+      }
+    });
   }
 
   async onModuleInit(): Promise<void> {
@@ -55,6 +79,14 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     if (this.client && this.client.status !== 'end') {
       await this.client.quit().catch(() => undefined);
     }
+    if (this.subscriber && this.subscriber.status !== 'end') {
+      await this.subscriber.quit().catch(() => undefined);
+    }
+  }
+
+  /** Attempts a connection when Redis is configured; `false` means fallback memory. */
+  ensureConnected(): Promise<boolean> {
+    return this.ready();
   }
 
   /** `true` when the calls below talk to Redis rather than to memory. */
@@ -88,6 +120,74 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         this.connecting = null;
       });
     return this.connecting;
+  }
+
+  /**
+   * Publishes a message to every process subscribed to `channel`. Returns the
+   * number of Redis subscribers reached, or `null` when Redis is unavailable so
+   * the caller can fall back to local delivery.
+   */
+  async publish(channel: string, message: string): Promise<number | null> {
+    if (!(await this.ready())) {
+      return null;
+    }
+    try {
+      return await this.client!.publish(channel, message);
+    } catch (error) {
+      this.report(error);
+      return null;
+    }
+  }
+
+  /** Subscribes to a pub/sub channel; returns an unsubscribe function. */
+  async subscribe(
+    channel: string,
+    handler: (message: string) => void,
+  ): Promise<() => void> {
+    let handlers = this.handlers.get(channel);
+    if (!handlers) {
+      handlers = new Set();
+      this.handlers.set(channel, handlers);
+    }
+    handlers.add(handler);
+
+    if ((await this.ready()) && (await this.ensureSubscriber())) {
+      if (!this.subscribedChannels.has(channel)) {
+        try {
+          await this.subscriber!.subscribe(channel);
+          this.subscribedChannels.add(channel);
+        } catch (error) {
+          this.report(error);
+        }
+      }
+    }
+
+    return () => {
+      handlers?.delete(handler);
+    };
+  }
+
+  private async ensureSubscriber(): Promise<boolean> {
+    if (!this.subscriber) {
+      return false;
+    }
+    if (this.subscriber.status === 'ready') {
+      return true;
+    }
+    if (this.subscriberConnecting) {
+      return this.subscriberConnecting;
+    }
+    this.subscriberConnecting = this.subscriber
+      .connect()
+      .then(() => true)
+      .catch((error: Error) => {
+        this.logger.warn(`Redis subscriber unavailable: ${error.message}`);
+        return false;
+      })
+      .finally(() => {
+        this.subscriberConnecting = null;
+      });
+    return this.subscriberConnecting;
   }
 
   async get(key: string): Promise<string | null> {

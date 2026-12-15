@@ -18,11 +18,13 @@ function setup(options: {
   const tx = {
     user: {
       updateMany: vi.fn().mockResolvedValue({ count: options.claimed ?? 1 }),
-      findUnique: vi.fn().mockResolvedValue(
-        options.currentUser === false
-          ? null
-          : { lastPlacedAt: options.lastPlacedAt ?? null },
-      ),
+      findUnique: vi
+        .fn()
+        .mockResolvedValue(
+          options.currentUser === false
+            ? null
+            : { lastPlacedAt: options.lastPlacedAt ?? null },
+        ),
     },
     pixel: {
       upsert: vi.fn().mockResolvedValue({
@@ -38,11 +40,13 @@ function setup(options: {
       async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx),
     ),
     user: {
-      findUnique: vi.fn().mockResolvedValue(
-        options.lastPlacedAt === undefined
-          ? null
-          : { lastPlacedAt: options.lastPlacedAt },
-      ),
+      findUnique: vi
+        .fn()
+        .mockResolvedValue(
+          options.lastPlacedAt === undefined
+            ? null
+            : { lastPlacedAt: options.lastPlacedAt },
+        ),
     },
   };
   const canvas = { rememberPixel: vi.fn().mockResolvedValue(undefined) };
@@ -87,7 +91,11 @@ describe('PixelsService', () => {
       color: input.color,
       cooldownMs: 30_000,
     });
-    expect(canvas.rememberPixel).toHaveBeenCalledWith(input.x, input.y, input.color);
+    expect(canvas.rememberPixel).toHaveBeenCalledWith(
+      input.x,
+      input.y,
+      input.color,
+    );
     expect(placed).toHaveBeenCalledWith(
       expect.objectContaining({ username: user.username, color: input.color }),
     );
@@ -99,7 +107,9 @@ describe('PixelsService', () => {
       lastPlacedAt: new Date(Date.now() - 10_000),
     });
 
-    const error = await service.place(user, input).catch((cause: unknown) => cause);
+    const error = await service
+      .place(user, input)
+      .catch((cause: unknown) => cause);
 
     expect(error).toBeInstanceOf(CooldownException);
     expect((error as CooldownException).remainingMs).toBeGreaterThan(19_000);

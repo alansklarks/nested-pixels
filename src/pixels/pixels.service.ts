@@ -63,10 +63,7 @@ export class PixelsService {
       const claimed = await tx.user.updateMany({
         where: {
           id: user.id,
-          OR: [
-            { lastPlacedAt: null },
-            { lastPlacedAt: { lte: cutoff } },
-          ],
+          OR: [{ lastPlacedAt: null }, { lastPlacedAt: { lte: cutoff } }],
         },
         data: { lastPlacedAt: now },
       });

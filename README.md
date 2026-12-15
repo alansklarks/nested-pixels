@@ -4,12 +4,31 @@ A real-time multiplayer pixel canvas in the spirit of Reddit's r/Place: one shar
 **1000 × 1000** canvas, a fixed **16-color** palette, and one pixel every
 **30 seconds** per signed-in player.
 
-- **Backend:** NestJS (ESM), Prisma, PostgreSQL, Socket.IO, Redis
+- **Backend:** NestJS (ESM), Prisma, PostgreSQL, Socket.IO, Redis, BullMQ
 - **Frontend:** React + HTML Canvas (Vite)
 - **Auth:** password sign-in with scrypt hashing and bearer JWTs
 - **Infrastructure:** Docker and Docker Compose
 
-## What works
+## Screenshots
+
+<details>
+<summary><strong>View screenshots</strong></summary>
+
+### Shared canvas
+
+![Pixel Canvas shared canvas with a pixel-art heart, stars and the PIXEL label, next to the palette and cooldown sidebar](docs/screenshots/canvas.png)
+
+### Sign in
+
+![Pixel Canvas sign-in dialog with tabs for signing in or registering](docs/screenshots/sign-in.png)
+
+### Mobile layout
+
+<img src="docs/screenshots/mobile.png" alt="Pixel Canvas on a narrow mobile screen with the canvas, cooldown, palette and rules stacked vertically" width="380" />
+
+</details>
+
+## Features
 
 - Register and sign in; the API issues a 7-day JWT and loads the user on every
   request.
@@ -20,14 +39,17 @@ A real-time multiplayer pixel canvas in the spirit of Reddit's r/Place: one shar
 - Players can overwrite each other's pixels; the latest committed placement wins.
 - Online player count (unique users, guests included) is shared through Redis
   when it is available.
-- Canvas state is cached in Redis and rebuilt from PostgreSQL on a cold start.
-- Rate limiting on HTTP and WebSocket messages, health checks, and input
-  validation with Zod.
+- Canvas state is cached in Redis in 50 × 50 chunks and rebuilt from PostgreSQL
+  on a cold start; a background maintenance job refreshes it periodically.
+- Pixel and presence broadcasts travel over Redis pub/sub when it is available,
+  so clients connected to different server instances stay in sync.
+- Rate limiting on HTTP and WebSocket messages, health checks, request IDs and
+  structured request logging, and input validation with Zod.
 
-The MVP rules from `PLAN.md` are covered. Phases 1–4 of the roadmap are
-implemented, plus the Docker deployment from Phase 6. Teams, leaderboards,
-history/replay, multiple canvases and background jobs are intentionally left for
-later phases.
+The MVP rules from `PLAN.md` are covered. Phases 1–4 and Phase 6 of the roadmap
+are implemented. Teams, leaderboards, history/replay, daily challenges, multiple
+canvases, analytics and admin tooling remain intentionally deferred as future
+features.
 
 ## Quick start with Docker
 
@@ -138,17 +160,22 @@ are broadcast too.
 - **Persistence:** the `Pixel` table stores one row per occupied coordinate with
   `(x, y)` as the primary key. The canvas is the set of rows; empty pixels are
   simply absent.
-- **Cache:** Redis stores the canvas as a hash. A marker key says the hash was
-  fully loaded from PostgreSQL; placements update it only while it is warm.
-  A cold or expired cache is rebuilt from the database.
+- **Cache:** Redis stores the canvas in 50 × 50 chunk hashes (`canvas:chunk:*`)
+  with a chunk registry and a loaded marker. Placements update the matching
+  chunk only while the cache is warm; a cold or expired cache is rebuilt from
+  the database. A BullMQ maintenance job refreshes the cache every 10 minutes
+  when Redis is available.
 - **Presence:** Redis stores `socketId → identity`; the count is the number of
   distinct identities. Two tabs for one user count once.
+- **Multi-instance broadcasting:** pixel and presence events go through Redis
+  pub/sub (`canvas:events`); without Redis each instance broadcasts locally.
 
-## Tests
+## Tests and load testing
 
 ```bash
 npm test          # unit tests, no services required
 npm run test:e2e  # needs PostgreSQL; applies migrations first
+npm run loadtest  # WebSocket/HTTP load generator against a running server
 ```
 
 The e2e suite covers registration/login, duplicate accounts, canvas access,
@@ -158,6 +185,17 @@ WebSocket placement/broadcast with a guest observing.
 `npm run test:e2e` reads `DATABASE_URL` from `.env` and runs
 `prisma migrate deploy` before starting the test app.
 
+The load generator connects Socket.IO clients to a running server and reports
+init/place latency percentiles:
+
+```bash
+npm run loadtest -- --url=http://localhost:3000 --clients=100 --duration=15
+npm run loadtest -- --clients=50 --players=5 --place=true --sync=1000
+```
+
+`--players` registers authenticated accounts (subject to the auth rate limit)
+and uses them to place one pixel each so placement latency can be measured.
+
 ## Layout
 
 ```
@@ -166,12 +204,15 @@ src/
   canvas/       canvas state/cache, HTTP controller, WebSocket gateway
   config/       environment validation
   health/       Terminus health endpoint
+  jobs/         BullMQ background canvas cache maintenance
+  monitoring/   request ID and structured request logging middleware
   pixels/       placement rules, cooldown, events
   presence/     online identity tracking
   prisma/       PrismaService/module
-  redis/        Redis with in-memory fallback
+  redis/        Redis with in-memory fallback and pub/sub
   users/        user queries and public user type
 web/            React + Vite canvas client
 prisma/         schema and migrations
+scripts/        load test generator
 test/           e2e tests
 ```

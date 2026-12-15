@@ -11,6 +11,7 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const config = app.get(ConfigService);
 
+  app.getHttpAdapter().getInstance().disable('x-powered-by');
   app.useWebSocketAdapter(new IoAdapter(app));
   app.useGlobalPipes(new StandardSchemaValidationPipe());
   app.enableShutdownHooks();

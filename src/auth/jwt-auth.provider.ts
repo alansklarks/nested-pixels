@@ -22,9 +22,7 @@ export class JwtAuthProvider extends JwtBearerProvider<PublicUser> {
     registry.registerProvider(this);
   }
 
-  protected async validate(
-    claims: JwtClaims,
-  ): Promise<PublicUser | null> {
+  protected async validate(claims: JwtClaims): Promise<PublicUser | null> {
     return claims.sub ? this.users.findById(claims.sub) : null;
   }
 }

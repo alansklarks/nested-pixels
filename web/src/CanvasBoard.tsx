@@ -23,6 +23,7 @@ interface View {
 
 interface Drag {
   pointerId: number;
+  button: number;
   startX: number;
   startY: number;
   originX: number;
@@ -310,6 +311,7 @@ export function CanvasBoard({
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = {
       pointerId: event.pointerId,
+      button: event.button,
       startX: event.clientX,
       startY: event.clientY,
       originX: viewRef.current.x,
@@ -350,7 +352,7 @@ export function CanvasBoard({
       return;
     }
     const pixel = toPixel(event.clientX, event.clientY);
-    if (pixel && canPlace) {
+    if (pixel && canPlace && drag.button === 0) {
       onPlace(pixel.x, pixel.y);
     }
   };

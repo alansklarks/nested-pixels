@@ -17,7 +17,6 @@ export default defineConfig({
     proxy: {
       '/auth': backend,
       '/canvas': backend,
-      '/canvas-api': backend,
       '/pixels': backend,
       '/presence': backend,
       '/health': backend,

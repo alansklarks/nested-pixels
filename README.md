@@ -1,132 +1,177 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Pixel Canvas
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+A real-time multiplayer pixel canvas in the spirit of Reddit's r/Place: one shared
+**1000 × 1000** canvas, a fixed **16-color** palette, and one pixel every
+**30 seconds** per signed-in player.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+- **Backend:** NestJS (ESM), Prisma, PostgreSQL, Socket.IO, Redis
+- **Frontend:** React + HTML Canvas (Vite)
+- **Auth:** password sign-in with scrypt hashing and bearer JWTs
+- **Infrastructure:** Docker and Docker Compose
 
-## Description
+## What works
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+- Register and sign in; the API issues a 7-day JWT and loads the user on every
+  request.
+- Anyone, signed in or not, can open the canvas and watch pixels appear live.
+- Signed-in players pick a color and place a pixel; the cooldown is enforced in
+  PostgreSQL, not in the browser.
+- Placements are broadcast over Socket.IO and survive a server restart.
+- Players can overwrite each other's pixels; the latest committed placement wins.
+- Online player count (unique users, guests included) is shared through Redis
+  when it is available.
+- Canvas state is cached in Redis and rebuilt from PostgreSQL on a cold start.
+- Rate limiting on HTTP and WebSocket messages, health checks, and input
+  validation with Zod.
 
-## Project setup
+The MVP rules from `PLAN.md` are covered. Phases 1–4 of the roadmap are
+implemented, plus the Docker deployment from Phase 6. Teams, leaderboards,
+history/replay, multiple canvases and background jobs are intentionally left for
+later phases.
 
-```bash
-$ npm install
-```
-
-## Compile and run the project
+## Quick start with Docker
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+cp .env.example .env
+# Put a real secret in .env:
+#   JWT_SECRET=$(openssl rand -base64 32)
+docker compose up --build
 ```
 
-## Run tests
+Open <http://localhost:3000>. Compose starts PostgreSQL, Redis, runs the Prisma
+migrations in a one-off `migrate` service, then starts the app. The web app is
+built in its own stage and served by Nest from `web/dist`.
+
+> The `docker compose` v2 plugin is required. On machines with only the legacy
+> binary, use `docker-compose up --build` with the same file.
+
+## Local development
+
+Requirements: Node 22+, PostgreSQL, and optionally Redis.
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+npm install
+cp .env.example .env        # set DATABASE_URL and a 32+ byte JWT_SECRET
+npm run prisma:generate
+npm run prisma:migrate      # applies prisma/migrations
+npm run start:dev           # API + WebSocket on :3000
+npm run web:dev             # Vite on :5173, proxying /auth, /pixels, /socket.io
 ```
 
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+Open <http://localhost:5173> during development. For a single-origin production
+build:
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+npm run build:all           # Prisma client, Nest, and the React app
+npm run start:prod          # serves the built app on :3000
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+If `REDIS_URL` is omitted, presence and the canvas cache fall back to memory.
+That is correct for one instance; PostgreSQL remains the source of truth for
+pixels and cooldowns either way.
 
-## Observability
+## Environment
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+| Variable            | Required | Default | Purpose                                        |
+| ------------------- | -------- | ------- | ---------------------------------------------- |
+| `DATABASE_URL`      | yes      | —       | PostgreSQL connection string                   |
+| `JWT_SECRET`        | yes      | —       | HMAC key for access tokens, at least 32 bytes  |
+| `REDIS_URL`         | no       | —       | Shared presence and canvas cache               |
+| `PORT`              | no       | `3000`  | HTTP port                                      |
+| `NODE_ENV`          | no       | `development` | Runtime mode                             |
+| `CORS_ORIGIN`       | no       | —       | Comma-separated browser origins                |
+| `PIXEL_COOLDOWN_MS` | no       | `30000` | Cooldown between placements                    |
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+The app validates these at startup and refuses to boot with a missing or
+malformed value.
 
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
+## HTTP API
 
-To add it to this project, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
+| Method | Path             | Auth   | Description                                   |
+| ------ | ---------------- | ------ | --------------------------------------------- |
+| `POST` | `/auth/register` | public | Create an account; returns `{ accessToken, expiresIn, user }` |
+| `POST` | `/auth/login`    | public | Sign in; returns the same shape               |
+| `GET`  | `/auth/me`       | bearer | Current user                                  |
+| `GET`  | `/canvas`        | public | `{ width, height, palette, pixels: [x, y, color][] }` |
+| `POST` | `/pixels`        | bearer | Place `{ x, y, color }`; `429` with `remainingMs` during cooldown |
+| `GET`  | `/pixels/cooldown` | bearer | `{ remainingMs, cooldownMs }`               |
+| `GET`  | `/health`        | public | Terminus health check, including PostgreSQL   |
+| `GET`  | `/api`           | public | Service metadata                              |
+
+Sign in with `Authorization: Bearer <accessToken>`.
+
+## WebSocket protocol
+
+Connect to the `/canvas` namespace. Authentication uses the same JWT:
+
+```js
+import { io } from 'socket.io-client';
+
+const socket = io('/canvas', { auth: { token } });
+```
+
+A missing token makes you a read-only guest; an invalid token closes the
+connection.
+
+| Direction | Event            | Payload |
+| --------- | ---------------- | ------- |
+| server → client | `canvas:init` | `{ width, height, palette, pixels, online, user, cooldown }` |
+| server → client | `pixel:placed` | `{ x, y, color, username, placedAt }` |
+| server → client | `presence:update` | `{ online }` |
+| client → server | `pixel:place` | `{ x, y, color }`; ack `{ ok, placement }` or `{ ok:false, code, message, remainingMs? }` |
+| client → server | `canvas:sync` | ack with the current state |
+
+The sender receives its own placement through `pixel:placed` as well, so clients
+only need one code path to update the canvas. Placements made over `POST /pixels`
+are broadcast too.
+
+## How the rules are enforced
+
+- **Cooldown and concurrency:** each placement runs in one PostgreSQL
+  transaction. A conditional `UPDATE` on the user row atomically claims the
+  cooldown (`lastPlacedAt IS NULL OR lastPlacedAt <= now - cooldown`), and the
+  pixel is written with an upsert. Concurrent placements by the same user
+  serialize on that row, so only one can pass; concurrent placements by different
+  users on the same pixel serialize in the upsert. The latest commit wins.
+- **Bounds and palette:** validated at the HTTP/WebSocket boundary with Zod and
+  again in the service, so a bug in one transport cannot write invalid data.
+- **Persistence:** the `Pixel` table stores one row per occupied coordinate with
+  `(x, y)` as the primary key. The canvas is the set of rows; empty pixels are
+  simply absent.
+- **Cache:** Redis stores the canvas as a hash. A marker key says the hash was
+  fully loaded from PostgreSQL; placements update it only while it is warm.
+  A cold or expired cache is rebuilt from the database.
+- **Presence:** Redis stores `socketId → identity`; the count is the number of
+  distinct identities. Two tabs for one user count once.
+
+## Tests
 
 ```bash
-$ npx @nestjs/observe link
+npm test          # unit tests, no services required
+npm run test:e2e  # needs PostgreSQL; applies migrations first
 ```
 
-It installs `@nestjs/observe`, wires it into `AppModule` and `main.ts`, and writes the app key and secret into `.env`, which every `nest start` script (`start`, `start:dev`, `start:debug`) then loads. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
+The e2e suite covers registration/login, duplicate accounts, canvas access,
+cooldown enforcement, overwrite semantics, simultaneous placements, and
+WebSocket placement/broadcast with a guest observing.
 
-Or do it by hand:
+`npm run test:e2e` reads `DATABASE_URL` from `.env` and runs
+`prisma migrate deploy` before starting the test app.
 
-```bash
-$ npm install @nestjs/observe
+## Layout
+
 ```
-
-Then follow the [setup guide](https://docs.nestjs.com/observability/sdk) - it takes a single import and an app key.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+src/
+  auth/         sign-in, JWT provider, auth schemas
+  canvas/       canvas state/cache, HTTP controller, WebSocket gateway
+  config/       environment validation
+  health/       Terminus health endpoint
+  pixels/       placement rules, cooldown, events
+  presence/     online identity tracking
+  prisma/       PrismaService/module
+  redis/        Redis with in-memory fallback
+  users/        user queries and public user type
+web/            React + Vite canvas client
+prisma/         schema and migrations
+test/           e2e tests
+```

@@ -148,14 +148,14 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       }
     }
     const entry = this.values.get(key);
-    if (!entry) {
-      return this.hashes.has(key);
+    if (entry) {
+      if (entry.expiresAt !== undefined && entry.expiresAt <= Date.now()) {
+        this.values.delete(key);
+        return false;
+      }
+      return true;
     }
-    if (entry.expiresAt !== undefined && entry.expiresAt <= Date.now()) {
-      this.values.delete(key);
-      return false;
-    }
-    return true;
+    return (this.hashes.get(key)?.size ?? 0) > 0;
   }
 
   async hset(key: string, field: string, value: string): Promise<void> {

@@ -115,7 +115,7 @@ export class CanvasGateway
       client.emit('canvas:init', {
         ...state,
         online,
-        user,
+        user: user ?? null,
         cooldown,
       });
       this.server.emit('presence:update', { online });
@@ -138,7 +138,7 @@ export class CanvasGateway
 
   @Public()
   @SubscribeMessage('canvas:sync')
-  async sync(@ConnectedSocket() client: CanvasSocket) {
+  async sync() {
     const state = await this.canvas.getState();
     return { ...state, online: await this.presence.count() };
   }

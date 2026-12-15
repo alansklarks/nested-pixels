@@ -8,4 +8,3 @@ declare module '@nestjs/authentication' {
   }
 }
 
-export {};

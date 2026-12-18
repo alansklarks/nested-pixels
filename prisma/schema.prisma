@@ -15,7 +15,14 @@ model User {
   lastPlacedAt DateTime? @db.Timestamptz(3)
   createdAt    DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
-  pixels       Pixel[]
+
+  pixels              Pixel[]
+  pixelHistory        PixelHistory[]
+  teamMembership      TeamMember?
+  createdTeams        Team[]                      @relation("TeamCreator")
+  createdCompetitions Competition[]               @relation("CompetitionCreator")
+  achievements        UserAchievement[]
+  dailyCompletions    DailyChallengeCompletion[]
 }
 
 model Pixel {
@@ -30,4 +37,112 @@ model Pixel {
   @@id([x, y])
   @@index([userId])
   @@index([updatedAt])
+}
+
+/// Append-only log of every successful placement. The `Pixel` row holds only
+/// the latest state per coordinate; this table preserves overwrites so stats,
+/// leaderboards, per-pixel history and canvas replay can be derived from it.
+/// `teamId` is a snapshot of the placer's team at placement time, and
+/// `previousUserId` records whose pixel was overwritten (plain id, no relation:
+/// the history row itself is already cascade-deleted with its author).
+model PixelHistory {
+  id             Int       @id @default(autoincrement())
+  x              Int
+  y              Int
+  color          Int
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teamId         String?
+  team           Team?     @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  previousColor  Int?
+  previousUserId String?
+  placedAt       DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([teamId])
+  @@index([placedAt])
+  @@index([x, y])
+}
+
+model Team {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  createdById String?
+  createdBy   User?    @relation("TeamCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  members             TeamMember[]
+  pixelHistory        PixelHistory[]
+  competitionEntries  CompetitionEntry[]
+}
+
+/// One row per user: a player belongs to at most one team at a time, which
+/// keeps team attribution on placements unambiguous.
+model TeamMember {
+  teamId   String
+  team     Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId   String   @unique
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role     String   @default("member")
+  joinedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([teamId, userId])
+}
+
+/// A time-bounded contest teams opt into. Scoring is computed on read from
+/// PixelHistory rows placed inside [startsAt, endsAt] (optionally restricted
+/// to a canvas region and/or a single color); there are no counters to drift.
+model Competition {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  createdById String?
+  createdBy   User?     @relation("CompetitionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  regionX     Int?
+  regionY     Int?
+  regionWidth Int?
+  regionHeight Int?
+  color       Int?
+  startsAt    DateTime  @default(now()) @db.Timestamptz(3)
+  endsAt      DateTime  @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  entries CompetitionEntry[]
+
+  @@index([endsAt])
+}
+
+model CompetitionEntry {
+  competitionId String
+  competition   Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  teamId        String
+  team          Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  joinedAt      DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@id([competitionId, teamId])
+}
+
+model UserAchievement {
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievementKey String
+  unlockedAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([userId, achievementKey])
+}
+
+/// `date` is the UTC calendar day of the challenge (YYYY-MM-DD). A row is
+/// written the first time the player's progress for that day is observed to
+/// have reached the target; progress itself is always derived from history.
+model DailyChallengeCompletion {
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date        String
+  completedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([userId, date])
+  @@index([date])
 }

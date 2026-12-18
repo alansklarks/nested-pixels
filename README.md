@@ -45,11 +45,18 @@ A real-time multiplayer pixel canvas in the spirit of Reddit's r/Place: one shar
   so clients connected to different server instances stay in sync.
 - Rate limiting on HTTP and WebSocket messages, health checks, request IDs and
   structured request logging, and input validation with Zod.
+- Statistics, leaderboards (all/day/week), per-user stats and placement history
+  with a replayable event feed and historical canvas snapshots.
+- Teams (create/join/leave, owner promotion, empty-team cleanup) and competitions
+  (create/enter/leave, standings derived from placement history).
+- Deterministic daily challenges with per-user progress and an 11-item achievement
+  catalog unlocked by placement milestones; unlocks are returned with each placement.
 
-The MVP rules from `PLAN.md` are covered. Phases 1–4 and Phase 6 of the roadmap
-are implemented. Teams, leaderboards, history/replay, daily challenges, multiple
-canvases, analytics and admin tooling remain intentionally deferred as future
-features.
+The MVP rules from `PLAN.md` are covered. All roadmap phases (1–6) are
+implemented, including Phase 5's statistics/leaderboards, pixel history and
+replay, teams, competitions, daily challenges and achievements. Multiple
+canvases, advanced analytics, admin tooling and complex anti-cheat remain
+intentionally deferred.
 
 ## Quick start with Docker
 
@@ -117,6 +124,28 @@ malformed value.
 | `GET`  | `/canvas`        | public | `{ width, height, palette, pixels: [x, y, color][] }` |
 | `POST` | `/pixels`        | bearer | Place `{ x, y, color }`; `429` with `remainingMs` during cooldown |
 | `GET`  | `/pixels/cooldown` | bearer | `{ remainingMs, cooldownMs }`               |
+| `GET`  | `/stats/leaderboard` | public | Leaderboard for `window=all\|day\|week` |
+| `GET`  | `/stats/me`         | bearer | Own totals and per-day counts               |
+| `GET`  | `/stats/users/:id`  | public | Another user's totals                       |
+| `GET`  | `/history`          | public | Recent placements (`limit`, `beforeId`)      |
+| `GET`  | `/history/pixel`    | public | Placement history for one coordinate         |
+| `GET`  | `/replay/events`    | public | Replay events, optionally `?at=`             |
+| `GET`  | `/replay/canvas`    | public | Canvas as of `?at=`                          |
+| `GET`  | `/achievements/me`  | bearer | Catalog with unlocked state                  |
+| `GET`  | `/challenges/today` | public | Today's deterministic challenge              |
+| `GET`  | `/challenges/me`    | bearer | Today's challenge with progress              |
+| `GET`  | `/challenges`       | public | Challenge catalog                            |
+| `GET`  | `/teams`            | public | Team list                                    |
+| `GET`  | `/teams/me`         | bearer | Own team                                     |
+| `GET`  | `/teams/:id`        | public | Team details                                 |
+| `POST` | `/teams`            | bearer | Create a team                                |
+| `POST` | `/teams/:id/join`   | bearer | Join a team                                  |
+| `POST` | `/teams/leave`      | bearer | Leave a team                                 |
+| `GET`  | `/competitions`     | public | Competitions with standings                  |
+| `GET`  | `/competitions/:id` | public | Competition details and standings            |
+| `POST` | `/competitions`     | bearer | Create a competition                         |
+| `POST` | `/competitions/:id/enter` | bearer | Enter a competition                    |
+| `POST` | `/competitions/:id/leave` | bearer | Leave a competition                    |
 | `GET`  | `/health`        | public | Terminus health check, including PostgreSQL   |
 | `GET`  | `/api`           | public | Service metadata                              |
 
@@ -145,7 +174,8 @@ connection.
 
 The sender receives its own placement through `pixel:placed` as well, so clients
 only need one code path to update the canvas. Placements made over `POST /pixels`
-are broadcast too.
+are broadcast too, and every successful placement returns any newly unlocked
+achievements.
 
 ## How the rules are enforced
 
@@ -180,7 +210,10 @@ npm run loadtest  # WebSocket/HTTP load generator against a running server
 
 The e2e suite covers registration/login, duplicate accounts, canvas access,
 cooldown enforcement, overwrite semantics, simultaneous placements, and
-WebSocket placement/broadcast with a guest observing.
+WebSocket placement/broadcast with a guest observing. It also covers history
+and replay endpoints, leaderboards, teams (including owner promotion and
+empty-team cleanup), daily challenges, competition scoring, and achievement
+unlocks.
 
 `npm run test:e2e` reads `DATABASE_URL` from `.env` and runs
 `prisma migrate deploy` before starting the test app.
@@ -200,16 +233,22 @@ and uses them to place one pixel each so placement latency can be measured.
 
 ```
 src/
-  auth/         sign-in, JWT provider, auth schemas
+  achievements/  achievement catalog and per-user unlocks
+  auth/          sign-in, JWT provider, auth schemas
   canvas/       canvas state/cache, HTTP controller, WebSocket gateway
+  challenges/    deterministic daily challenges and progress
+  competitions/  competitions and history-derived standings
   config/       environment validation
   health/       Terminus health endpoint
+  history/      placement history and replay queries
   jobs/         BullMQ background canvas cache maintenance
   monitoring/   request ID and structured request logging middleware
   pixels/       placement rules, cooldown, events
   presence/     online identity tracking
   prisma/       PrismaService/module
   redis/        Redis with in-memory fallback and pub/sub
+  stats/        leaderboards and per-user statistics
+  teams/        teams, membership and ownership rules
   users/        user queries and public user type
 web/            React + Vite canvas client
 prisma/         schema and migrations

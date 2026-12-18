@@ -46,6 +46,7 @@ interface PlaceAck {
     color: number;
     placedAt: Date;
     cooldownMs: number;
+    unlockedAchievements?: string[];
   };
 }
 

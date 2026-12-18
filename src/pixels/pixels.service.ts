@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -12,6 +13,8 @@ import {
   DEFAULT_PIXEL_COOLDOWN_MS,
   PALETTE,
 } from '../canvas/canvas.constants.js';
+import { AchievementsService } from '../achievements/achievements.service.js';
+import { TeamsService } from '../teams/teams.service.js';
 import { CooldownException } from './cooldown.exception.js';
 import { PixelEventsService } from './pixel-events.service.js';
 import type { PlacePixelDto } from './pixels.schemas.js';
@@ -22,6 +25,8 @@ export interface PixelPlacement {
   color: number;
   placedAt: Date;
   cooldownMs: number;
+  /** Achievement keys newly unlocked by this placement, if any. */
+  unlockedAchievements: string[];
 }
 
 export interface CooldownState {
@@ -31,12 +36,15 @@ export interface CooldownState {
 
 @Injectable()
 export class PixelsService {
+  private readonly logger = new Logger(PixelsService.name);
   private readonly cooldownMs: number;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly canvas: CanvasStateService,
     private readonly events: PixelEventsService,
+    private readonly teams: TeamsService,
+    private readonly achievements: AchievementsService,
     config: ConfigService,
   ) {
     this.cooldownMs =
@@ -54,6 +62,10 @@ export class PixelsService {
     this.assertValid(input);
     const now = new Date();
     const cutoff = new Date(now.getTime() - this.cooldownMs);
+    // Snapshot team attribution before the transaction: a placement belongs
+    // to the team the player was in when they placed it, even if they leave
+    // the team later.
+    const teamId = await this.teams.teamIdOf(user.id);
 
     const pixel = await this.prisma.$transaction(async (tx) => {
       // Claiming the placement and writing the pixel happen in one
@@ -82,7 +94,12 @@ export class PixelsService {
         );
       }
 
-      return tx.pixel.upsert({
+      const previous = await tx.pixel.findUnique({
+        where: { x_y: { x: input.x, y: input.y } },
+        select: { color: true, userId: true },
+      });
+
+      const placed = await tx.pixel.upsert({
         where: { x_y: { x: input.x, y: input.y } },
         create: {
           x: input.x,
@@ -95,10 +112,41 @@ export class PixelsService {
           userId: user.id,
         },
       });
+
+      // The history row shares the placement transaction, so the log can
+      // never miss a successful placement or record a failed one.
+      await tx.pixelHistory.create({
+        data: {
+          x: input.x,
+          y: input.y,
+          color: input.color,
+          userId: user.id,
+          teamId,
+          previousColor: previous?.color ?? null,
+          previousUserId: previous?.userId ?? null,
+          placedAt: placed.updatedAt,
+        },
+      });
+
+      return placed;
     });
 
     const placedAt = pixel.updatedAt;
     await this.canvas.rememberPixel(input.x, input.y, input.color);
+
+    // Achievements are evaluated after the commit: a failure here must not
+    // fail a placement that already succeeded, and the achievements endpoint
+    // re-evaluates lazily, so an unlock can never be lost, only delayed.
+    let unlockedAchievements: string[] = [];
+    try {
+      unlockedAchievements =
+        await this.achievements.evaluateForUser(user.id);
+    } catch (error) {
+      this.logger.warn(
+        `Could not evaluate achievements for user ${user.id}: ${String(error)}`,
+      );
+    }
+
     this.events.emit({
       x: input.x,
       y: input.y,
@@ -107,6 +155,7 @@ export class PixelsService {
       username: user.username,
       placedAt,
       cooldownMs: this.cooldownMs,
+      unlockedAchievements,
     });
 
     return {
@@ -115,6 +164,7 @@ export class PixelsService {
       color: input.color,
       placedAt,
       cooldownMs: this.cooldownMs,
+      unlockedAchievements,
     };
   }
 

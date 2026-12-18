@@ -641,3 +641,222 @@ button {
     overflow: visible;
   }
 }
+
+/* ---------- phase 5 panels ---------- */
+
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #0b0e14;
+  border: 1px solid var(--line);
+}
+
+.seg button {
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.seg button.active {
+  background: var(--panel-strong);
+  color: var(--text);
+}
+
+.row-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.row-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 4px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+
+.row-item + .row-item {
+  border-top: 1px solid var(--line);
+}
+
+.row-button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.row-button:hover,
+.row-button.selected {
+  background: var(--panel-strong);
+}
+
+.rank {
+  flex: none;
+  width: 20px;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.row-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.row-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-sub {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.swatch-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--line-strong);
+  display: inline-block;
+}
+
+.challenge-text {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #c3cad8;
+}
+
+.challenge-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.mini-bar {
+  display: block;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: #0a0c11;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.mini-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent-strong);
+  transition: width 220ms linear;
+}
+
+.achievement-icon {
+  flex: none;
+  width: 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.achievement.locked .achievement-icon {
+  opacity: 0.45;
+}
+
+.achievement .row-sub {
+  display: block;
+}
+
+.field-row {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+  flex-wrap: wrap;
+}
+
+.text-input {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line-strong);
+  background: #0a0d13;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.text-input:focus {
+  outline: none;
+  border-color: rgba(110, 231, 183, 0.6);
+}
+
+.duration-select {
+  flex: 0 0 auto;
+}
+
+.compact {
+  padding: 7px 11px;
+  font-size: 12px;
+}
+
+.competition-detail {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+
+.replay-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+.replay-controls input[type='range'] {
+  flex: 1 1 120px;
+  accent-color: var(--accent-strong);
+}
+
+.replay-start {
+  width: 100%;
+}
+
+.canvas-tools button.inspecting {
+  background: rgba(110, 231, 183, 0.2);
+  color: var(--accent);
+}
+
+.canvas-board.inspecting {
+  cursor: copy;
+}
+
+.inspect-card {
+  border-color: rgba(110, 231, 183, 0.25);
+}

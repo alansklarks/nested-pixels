@@ -1,21 +1,35 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
+  getCanvas,
   getCooldown,
+  getMyAchievements,
+  getMyStats,
+  getPixelHistory,
+  getTodayChallenge,
   login,
   me,
   readToken,
   register,
   saveToken,
   type CanvasInit,
+  type DailyChallenge,
+  type HistoryEntry,
   type PlaceAck,
   type PlacedPixel,
   type User,
+  type UserStats,
 } from './api.js';
+import { AchievementsPanel } from './AchievementsPanel.js';
 import { AuthPanel, type AuthInput, type AuthMode } from './AuthPanel.js';
 import { CanvasBoard } from './CanvasBoard.js';
+import { ChallengePanel } from './ChallengePanel.js';
+import { CompetitionsPanel } from './CompetitionsPanel.js';
+import { LeaderboardPanel } from './LeaderboardPanel.js';
 import { Palette } from './Palette.js';
 import { PixelStore } from './pixel-store.js';
+import { ReplayPanel } from './ReplayPanel.js';
+import { TeamsPanel } from './TeamsPanel.js';
 
 const CANVAS_SIZE = 1000;
 
@@ -55,6 +69,18 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>('login');
+  /** Bumped after the signed-in user places a pixel or changes team. */
+  const [refreshKey, setRefreshKey] = useState(0);
+  const replayingRef = useRef(false);
+  const [replaying, setReplaying] = useState(false);
+  const [inspectMode, setInspectMode] = useState(false);
+  const [inspectPixel, setInspectPixel] = useState<{
+    x: number;
+    y: number;
+    items: HistoryEntry[] | null;
+  } | null>(null);
+  const [challenge, setChallenge] = useState<DailyChallenge | null>(null);
+  const [myStats, setMyStats] = useState<UserStats | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 250);
@@ -84,6 +110,46 @@ export function App() {
       cancelled = true;
     };
   }, [token]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getTodayChallenge(token)
+      .then((next) => {
+        if (!cancelled) {
+          setChallenge(next);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setChallenge(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!token) {
+      setMyStats(null);
+      return;
+    }
+    getMyStats(token)
+      .then((stats) => {
+        if (!cancelled) {
+          setMyStats(stats);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMyStats(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, refreshKey]);
 
   useEffect(() => {
     const socket = io('/canvas', {
@@ -130,6 +196,48 @@ export function App() {
     };
   }, [store, token]);
 
+  const inspect = (x: number, y: number) => {
+    setInspectPixel({ x, y, items: null });
+  };
+
+  useEffect(() => {
+    if (!inspectPixel) {
+      return;
+    }
+    let cancelled = false;
+    getPixelHistory(inspectPixel.x, inspectPixel.y)
+      .then((items) => {
+        if (!cancelled) {
+          setInspectPixel((current) =>
+            current &&
+            current.x === inspectPixel.x &&
+            current.y === inspectPixel.y
+              ? { ...current, items }
+              : current,
+          );
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setInspectPixel((current) =>
+            current &&
+            current.x === inspectPixel.x &&
+            current.y === inspectPixel.y
+              ? { ...current, items: [] }
+              : current,
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [inspectPixel]);
+
+  const startReplay = (active: boolean) => {
+    replayingRef.current = active;
+    setReplaying(active);
+  };
+
   const remaining = Math.max(0, cooldownUntil - now);
   const ready = Boolean(user) && remaining === 0 && connection === 'online';
   const progress =
@@ -140,6 +248,10 @@ export function App() {
       setAuthMode('login');
       setAuthOpen(true);
       setNotice('Sign in to place a pixel');
+      return;
+    }
+    if (replayingRef.current) {
+      setNotice('Replay is paused. Back to live to paint again.');
       return;
     }
     if (remaining > 0) {
@@ -158,6 +270,12 @@ export function App() {
           setCooldownUntil(
             Date.now() + (ack.placement?.cooldownMs ?? cooldownMs),
           );
+          if (ack.placement?.unlockedAchievements?.length) {
+            setNotice(
+              `Pixel placed. New achievement${ack.placement.unlockedAchievements.length > 1 ? 's' : ''} unlocked!`,
+            );
+          }
+          setRefreshKey((value) => value + 1);
           return;
         }
         if (ack.code === 'cooldown' && ack.remainingMs) {
@@ -252,9 +370,64 @@ export function App() {
           store={store}
           palette={palette}
           selectedColor={selectedColor}
-          canPlace={ready}
+          canPlace={ready && !replaying}
           onPlace={place}
+          highlightRegion={
+            challenge && !challenge.completed && challenge.progress !== null
+              ? challenge.region
+              : null
+          }
+          onInspect={inspect}
+          inspectMode={inspectMode}
+          onToggleInspect={() => setInspectMode((value) => !value)}
         />
+
+        {inspectPixel && (
+          <section className="card inspect-card">
+            <div className="card-heading">
+              <h2>
+                Pixel ({inspectPixel.x}, {inspectPixel.y})
+              </h2>
+              <button
+                type="button"
+                className="ghost compact"
+                onClick={() => setInspectPixel(null)}
+              >
+                Close
+              </button>
+            </div>
+            {inspectPixel.items === null ? (
+              <p className="muted small">Loading history…</p>
+            ) : inspectPixel.items.length === 0 ? (
+              <p className="muted small">No placements at this pixel yet.</p>
+            ) : (
+              <ol className="row-list">
+                {inspectPixel.items.map((item, index) => (
+                  <li key={item.id} className="row-item">
+                    <span className="rank">
+                      {inspectPixel.items.length - index}
+                    </span>
+                    <span
+                      className="swatch-dot"
+                      style={{ backgroundColor: palette[item.color] }}
+                      aria-hidden="true"
+                    />
+                    <span className="row-main">
+                      <span className="row-title">{item.username}</span>
+                      <span className="row-sub">
+                        {' '}
+                        {new Date(item.placedAt).toLocaleString()}
+                        {item.previousUserId
+                          ? ` over ${item.previousUserId.slice(0, 6)}`
+                          : ''}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        )}
 
         <aside className="sidebar">
           <section className="card cooldown-card">
@@ -298,6 +471,83 @@ export function App() {
             />
           </section>
 
+          <ChallengePanel
+            challenge={challenge}
+            palette={palette}
+            onUseColor={setSelectedColor}
+          />
+
+          <LeaderboardPanel refreshKey={refreshKey} />
+
+          <section className="card">
+            <div className="card-heading">
+              <h2>Your stats</h2>
+              {myStats?.team && (
+                <span className="pill">{myStats.team.name}</span>
+              )}
+            </div>
+            {myStats ? (
+              <div className="stats">
+                <div>
+                  <span className="stat-value">{myStats.placements}</span>
+                  <span className="muted small">placements</span>
+                </div>
+                <div>
+                  <span className="stat-value">{myStats.pixelsOwned}</span>
+                  <span className="muted small">pixels owned</span>
+                </div>
+                <div>
+                  <span className="stat-value">{myStats.overwrites}</span>
+                  <span className="muted small">overwrites</span>
+                </div>
+                <div>
+                  <span className="stat-value">
+                    {myStats.favoriteColor ?? '—'}
+                  </span>
+                  <span className="muted small">
+                    favorite color
+                  </span>
+                </div>
+                <div>
+                  <span className="stat-value">{myStats.quadrants}</span>
+                  <span className="muted small">quadrants</span>
+                </div>
+                <div>
+                  <span className="stat-value">
+                    {myStats.dailyCompletions}
+                  </span>
+                  <span className="muted small">days completed</span>
+                </div>
+              </div>
+            ) : (
+              <p className="muted small">
+                Sign in to see your stats.
+              </p>
+            )}
+          </section>
+
+          <AchievementsPanel token={token ?? ''} refreshKey={refreshKey} />
+
+          <TeamsPanel
+            token={token}
+            username={user?.username ?? null}
+            refreshKey={refreshKey}
+            onChanged={() => setRefreshKey((value) => value + 1)}
+          />
+
+          <CompetitionsPanel
+            token={token}
+            username={user?.username ?? null}
+            refreshKey={refreshKey}
+            onChanged={() => setRefreshKey((value) => value + 1)}
+          />
+
+          <ReplayPanel
+            store={store}
+            palette={palette}
+            onActiveChange={startReplay}
+          />
+
           <section className="card">
             <h2>How it works</h2>
             <ul className="rules">
@@ -305,6 +555,9 @@ export function App() {
               <li>Place one pixel, then wait 30 seconds.</li>
               <li>You can paint over anyone&apos;s pixel.</li>
               <li>The latest placement wins.</li>
+              <li>
+                Turn on Inspect to click pixels and see their history.
+              </li>
             </ul>
           </section>
 

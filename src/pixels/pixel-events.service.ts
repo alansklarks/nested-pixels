@@ -9,6 +9,8 @@ export interface PlacedPixelEvent {
   username: string;
   placedAt: Date;
   cooldownMs: number;
+  /** Achievement keys newly unlocked by this placement, if any. */
+  unlockedAchievements: string[];
 }
 
 @Injectable()

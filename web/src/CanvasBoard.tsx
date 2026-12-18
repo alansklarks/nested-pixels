@@ -13,6 +13,12 @@ interface CanvasBoardProps {
   selectedColor: number;
   canPlace: boolean;
   onPlace: (x: number, y: number) => void;
+  /** Daily-challenge region outlined on the canvas, when known. */
+  highlightRegion?: { x: number; y: number; width: number; height: number } | null;
+  /** When set, clicks inspect a pixel's history instead of placing. */
+  onInspect?: (x: number, y: number) => void;
+  inspectMode?: boolean;
+  onToggleInspect?: () => void;
 }
 
 interface View {
@@ -42,6 +48,10 @@ export function CanvasBoard({
   selectedColor,
   canPlace,
   onPlace,
+  highlightRegion,
+  onInspect,
+  inspectMode,
+  onToggleInspect,
 }: CanvasBoardProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -54,8 +64,8 @@ export function CanvasBoard({
   const dragRef = useRef<Drag | null>(null);
   const [zoom, setZoom] = useState(1);
 
-  const optionsRef = useRef({ palette, selectedColor, canPlace });
-  optionsRef.current = { palette, selectedColor, canPlace };
+  const optionsRef = useRef({ palette, selectedColor, canPlace, highlightRegion });
+  optionsRef.current = { palette, selectedColor, canPlace, highlightRegion };
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -106,6 +116,29 @@ export function CanvasBoard({
       store.width * view.scale,
       store.height * view.scale,
     );
+
+    const region = optionsRef.current.highlightRegion;
+    if (region) {
+      const regionX = view.x + region.x * view.scale;
+      const regionY = view.y + region.y * view.scale;
+      context.fillStyle = 'rgba(110,231,183,0.08)';
+      context.fillRect(
+        regionX,
+        regionY,
+        region.width * view.scale,
+        region.height * view.scale,
+      );
+      context.strokeStyle = '#6ee7b7';
+      context.lineWidth = 2;
+      context.setLineDash([8, 5]);
+      context.strokeRect(
+        regionX,
+        regionY,
+        region.width * view.scale,
+        region.height * view.scale,
+      );
+      context.setLineDash([]);
+    }
 
     // Grid lines, only once a pixel is big enough to aim at.
     if (view.scale >= 8) {
@@ -258,7 +291,7 @@ export function CanvasBoard({
 
   useEffect(() => {
     requestDraw();
-  }, [canPlace, requestDraw, selectedColor]);
+  }, [canPlace, highlightRegion, requestDraw, selectedColor]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -353,7 +386,12 @@ export function CanvasBoard({
       return;
     }
     const pixel = toPixel(event.clientX, event.clientY);
-    if (pixel && canPlace && drag.button === 0) {
+    if (!pixel || drag.button !== 0) {
+      return;
+    }
+    if (onInspect) {
+      onInspect(pixel.x, pixel.y);
+    } else if (canPlace) {
       onPlace(pixel.x, pixel.y);
     }
   };
@@ -381,7 +419,7 @@ export function CanvasBoard({
   return (
     <div
       ref={containerRef}
-      className={`canvas-board ${canPlace ? 'can-place' : 'read-only'}`}
+      className={`canvas-board ${canPlace ? 'can-place' : 'read-only'}${onInspect ? ' inspecting' : ''}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={finishDrag}
@@ -393,7 +431,11 @@ export function CanvasBoard({
     >
       <canvas ref={canvasRef} />
       <div className="canvas-tools">
-        <button type="button" onClick={() => zoomBy(1.4)} aria-label="Zoom in">
+        <button
+          type="button"
+          onClick={() => zoomBy(1.4)}
+          aria-label="Zoom in"
+        >
           +
         </button>
         <button
@@ -406,6 +448,16 @@ export function CanvasBoard({
         <button type="button" className="fit" onClick={fit}>
           Fit
         </button>
+        {onToggleInspect && (
+          <button
+            type="button"
+            className={inspectMode ? 'fit inspecting' : 'fit'}
+            aria-pressed={inspectMode}
+            onClick={onToggleInspect}
+          >
+            {inspectMode ? 'Inspect: on' : 'Inspect'}
+          </button>
+        )}
       </div>
       <div className="zoom-label">{Math.round(zoom * 100)}%</div>
     </div>

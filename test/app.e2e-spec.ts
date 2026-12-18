@@ -55,25 +55,48 @@ describe('Pixel Canvas (e2e)', () => {
 
     prisma = app.get(PrismaService);
     redis = app.get(RedisService);
-    await prisma.pixel.deleteMany();
-    await prisma.user.deleteMany();
+    await cleanDatabase();
     await redis.del('canvas:pixels');
     await redis.del('canvas:pixels:loaded');
   });
+
+  async function cleanDatabase(): Promise<void> {
+    await prisma.competitionEntry.deleteMany();
+    await prisma.competition.deleteMany();
+    await prisma.team.deleteMany();
+    await prisma.pixelHistory.deleteMany();
+    await prisma.pixel.deleteMany();
+    await prisma.dailyChallengeCompletion.deleteMany();
+    await prisma.userAchievement.deleteMany();
+    await prisma.user.deleteMany();
+  }
 
   afterAll(async () => {
     for (const socket of sockets) {
       socket.disconnect();
     }
     if (app) {
-      await prisma.pixel.deleteMany();
-      await prisma.user.deleteMany();
+      await cleanDatabase();
       await app.close();
     }
   });
 
   let counter = 0;
   const unique = () => `${Date.now()}-${counter++}`;
+
+  // Phase 5 tests share two accounts: registration is throttled per minute,
+  // so creating fresh users per test would trip the rate limit.
+  let phase5Alice: Auth;
+  let phase5Bob: Auth;
+  let phase5TeamId: string;
+
+  /** Rewinds a user's cooldown so a test can place again immediately. */
+  async function allowPlacement(userId: string): Promise<void> {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { lastPlacedAt: new Date(Date.now() - 60_000) },
+    });
+  }
 
   async function register(): Promise<Auth> {
     const suffix = unique();
@@ -313,5 +336,276 @@ describe('Pixel Canvas (e2e)', () => {
 
     guest.socket.disconnect();
     player.socket.disconnect();
+  });
+
+  it('tracks teams, stats, history and replay from placements', async () => {
+    phase5Alice = await register();
+    phase5Bob = await register();
+    const alice = phase5Alice;
+    const bob = phase5Bob;
+    const aliceAuth = `Bearer ${alice.accessToken}`;
+    const bobAuth = `Bearer ${bob.accessToken}`;
+    const teamName = `Reds-${unique()}`;
+
+    const created = await request(app.getHttpServer())
+      .post('/teams')
+      .set('Authorization', aliceAuth)
+      .send({ name: teamName })
+      .expect(201);
+    expect(created.body.members).toMatchObject([
+      { username: alice.user.username, role: 'owner' },
+    ]);
+    phase5TeamId = created.body.id as string;
+
+    await request(app.getHttpServer())
+      .post('/teams')
+      .set('Authorization', aliceAuth)
+      .send({ name: `Other-${unique()}` })
+      .expect(409);
+
+    await request(app.getHttpServer())
+      .post(`/teams/${created.body.id}/join`)
+      .set('Authorization', bobAuth)
+      .expect(200);
+
+    // Bob cannot also create a team while he belongs to one.
+    await request(app.getHttpServer())
+      .post('/teams')
+      .set('Authorization', bobAuth)
+      .send({ name: `Blues-${unique()}` })
+      .expect(409);
+
+    const first = await request(app.getHttpServer())
+      .post('/pixels')
+      .set('Authorization', aliceAuth)
+      .send({ x: 10, y: 10, color: 5 })
+      .expect(201);
+    expect(first.body.unlockedAchievements).toContain('first-steps');
+
+    await allowPlacement(alice.user.id);
+    await request(app.getHttpServer())
+      .post('/pixels')
+      .set('Authorization', aliceAuth)
+      .send({ x: 11, y: 10, color: 5 })
+      .expect(201);
+
+    // Bob overwrites Alice's pixel; the history log keeps both placements.
+    await request(app.getHttpServer())
+      .post('/pixels')
+      .set('Authorization', bobAuth)
+      .send({ x: 10, y: 10, color: 7 })
+      .expect(201);
+
+    const pixelHistory = await request(app.getHttpServer())
+      .get('/history/pixel?x=10&y=10')
+      .expect(200);
+    expect(pixelHistory.body).toHaveLength(2);
+    expect(pixelHistory.body[0]).toMatchObject({
+      username: bob.user.username,
+      color: 7,
+      previousColor: 5,
+      previousUserId: alice.user.id,
+    });
+    expect(pixelHistory.body[1]).toMatchObject({
+      username: alice.user.username,
+      previousColor: null,
+    });
+
+    const aliceFeed = await request(app.getHttpServer())
+      .get(`/history?userId=${alice.user.id}`)
+      .expect(200);
+    expect(aliceFeed.body.items).toHaveLength(2);
+    expect(aliceFeed.body.items[0].teamId).toBe(created.body.id);
+
+    const replay = await request(app.getHttpServer())
+      .get('/replay/events?limit=3')
+      .expect(200);
+    const ids = (replay.body.events as Array<{ id: number }>).map(
+      (event) => event.id,
+    );
+    expect(ids).toEqual([...ids].sort((a, b) => a - b));
+
+    const ancient = await request(app.getHttpServer())
+      .get('/replay/canvas?at=2000-01-01T00:00:00.000Z')
+      .expect(200);
+    expect(ancient.body.pixels).toEqual([]);
+    expect(ancient.body.appliedEvents).toBe(0);
+
+    const asOfNow = await request(app.getHttpServer())
+      .get(`/replay/canvas?at=${new Date(Date.now() + 60_000).toISOString()}`)
+      .expect(200);
+    expect(asOfNow.body.pixels).toContainEqual([10, 10, 7]);
+    expect(asOfNow.body.pixels).toContainEqual([11, 10, 5]);
+
+    const aliceStats = await request(app.getHttpServer())
+      .get('/stats/me')
+      .set('Authorization', aliceAuth)
+      .expect(200);
+    expect(aliceStats.body).toMatchObject({
+      placements: 2,
+      pixelsOwned: 1,
+      overwrites: 0,
+      team: { id: created.body.id, name: teamName },
+    });
+
+    const bobStats = await request(app.getHttpServer())
+      .get(`/stats/users/${bob.user.id}`)
+      .expect(200);
+    expect(bobStats.body).toMatchObject({ placements: 1, overwrites: 1 });
+
+    const board = await request(app.getHttpServer())
+      .get('/stats/leaderboard?window=all&limit=50')
+      .expect(200);
+    const placements = (board.body.entries as Array<{ placements: number }>).map(
+      (entry) => entry.placements,
+    );
+    expect(placements).toEqual([...placements].sort((a, b) => b - a));
+    expect(
+      (board.body.entries as Array<{ username: string }>).map(
+        (entry) => entry.username,
+      ),
+    ).toContain(alice.user.username);
+
+    const achievements = await request(app.getHttpServer())
+      .get('/achievements/me')
+      .set('Authorization', aliceAuth)
+      .expect(200);
+    const firstSteps = (
+      achievements.body.achievements as Array<{
+        key: string;
+        unlocked: boolean;
+      }>
+    ).find((entry) => entry.key === 'first-steps');
+    expect(firstSteps?.unlocked).toBe(true);
+
+    const teams = await request(app.getHttpServer()).get('/teams').expect(200);
+    expect(teams.body).toContainEqual(
+      expect.objectContaining({
+        id: created.body.id,
+        memberCount: 2,
+        placements: 3,
+      }),
+    );
+  });
+
+  it('promotes a new owner when the owner leaves, and deletes an empty team', async () => {
+    // Continues the previous test: Alice owns the shared Phase 5 team and
+    // Bob is its only other member.
+    await request(app.getHttpServer())
+      .post('/teams/leave')
+      .set('Authorization', `Bearer ${phase5Alice.accessToken}`)
+      .expect(200);
+
+    const afterLeave = await request(app.getHttpServer())
+      .get(`/teams/${phase5TeamId}`)
+      .expect(200);
+    expect(afterLeave.body.members).toMatchObject([
+      { username: phase5Bob.user.username, role: 'owner' },
+    ]);
+
+    await request(app.getHttpServer())
+      .post('/teams/leave')
+      .set('Authorization', `Bearer ${phase5Bob.accessToken}`)
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .get(`/teams/${phase5TeamId}`)
+      .expect(404);
+  });
+
+  it('completes the daily challenge and scores a competition', async () => {
+    // Bob is teamless after the previous test, which the competition flow
+    // below relies on; Alice plays the part of the teamless entrant.
+    const pia = phase5Bob;
+    const piaAuth = `Bearer ${pia.accessToken}`;
+
+    const today = await request(app.getHttpServer())
+      .get('/challenges/today')
+      .set('Authorization', piaAuth)
+      .expect(200);
+    expect(today.body.date).toBe(new Date().toISOString().slice(0, 10));
+    expect(today.body.target).toBeGreaterThanOrEqual(1);
+
+    const { region, color, target } = today.body as {
+      region: { x: number; y: number };
+      color: number;
+      target: number;
+    };
+    await allowPlacement(pia.user.id);
+    for (let index = 0; index < target; index += 1) {
+      await request(app.getHttpServer())
+        .post('/pixels')
+        .set('Authorization', piaAuth)
+        .send({ x: region.x + index, y: region.y, color })
+        .expect(201);
+      await allowPlacement(pia.user.id);
+    }
+
+    const mine = await request(app.getHttpServer())
+      .get('/challenges/me')
+      .set('Authorization', piaAuth)
+      .expect(200);
+    expect(mine.body.today.completed).toBe(true);
+    expect(mine.body.totalCompletions).toBeGreaterThanOrEqual(1);
+
+    const achievements = await request(app.getHttpServer())
+      .get('/achievements/me')
+      .set('Authorization', piaAuth)
+      .expect(200);
+    const champion = (
+      achievements.body.achievements as Array<{
+        key: string;
+        unlocked: boolean;
+      }>
+    ).find((entry) => entry.key === 'daily-champion');
+    expect(champion?.unlocked).toBe(true);
+
+    const teamName = `PiaTeam-${unique()}`;
+    const team = await request(app.getHttpServer())
+      .post('/teams')
+      .set('Authorization', piaAuth)
+      .send({ name: teamName })
+      .expect(201);
+
+    const endsAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const competition = await request(app.getHttpServer())
+      .post('/competitions')
+      .set('Authorization', piaAuth)
+      .send({ title: `Cup ${unique()}`, endsAt })
+      .expect(201);
+    expect(competition.body.status).toBe('active');
+
+    await request(app.getHttpServer())
+      .post('/competitions')
+      .set('Authorization', piaAuth)
+      .send({ title: 'Already over', endsAt: new Date(Date.now() - 1000).toISOString() })
+      .expect(400);
+
+    const entered = await request(app.getHttpServer())
+      .post(`/competitions/${competition.body.id}/enter`)
+      .set('Authorization', piaAuth)
+      .expect(200);
+    expect(entered.body.standings).toMatchObject([
+      { teamName, score: 0 },
+    ]);
+
+    await request(app.getHttpServer())
+      .post('/pixels')
+      .set('Authorization', piaAuth)
+      .send({ x: 900, y: 900, color: 3 })
+      .expect(201);
+
+    const standings = await request(app.getHttpServer())
+      .get(`/competitions/${competition.body.id}`)
+      .expect(200);
+    expect(standings.body.standings).toMatchObject([
+      { rank: 1, teamId: team.body.id, teamName, score: 1 },
+    ]);
+
+    // Alice left her team in the previous test, so she cannot enter.
+    await request(app.getHttpServer())
+      .post(`/competitions/${competition.body.id}/enter`)
+      .set('Authorization', `Bearer ${phase5Alice.accessToken}`)
+      .expect(400);
   });
 });

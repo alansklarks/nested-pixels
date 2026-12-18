@@ -15,6 +15,12 @@ import { PixelsModule } from './pixels/pixels.module.js';
 import { PresenceModule } from './presence/presence.module.js';
 import { HealthModule } from './health/health.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
+import { StatsModule } from './stats/stats.module.js';
+import { HistoryModule } from './history/history.module.js';
+import { TeamsModule } from './teams/teams.module.js';
+import { CompetitionsModule } from './competitions/competitions.module.js';
+import { ChallengesModule } from './challenges/challenges.module.js';
+import { AchievementsModule } from './achievements/achievements.module.js';
 import { RequestLoggerMiddleware } from './monitoring/request-logger.middleware.js';
 
 @Module({
@@ -45,6 +51,12 @@ import { RequestLoggerMiddleware } from './monitoring/request-logger.middleware.
     PresenceModule,
     HealthModule,
     JobsModule,
+    StatsModule,
+    HistoryModule,
+    TeamsModule,
+    CompetitionsModule,
+    ChallengesModule,
+    AchievementsModule,
     CanvasModule,
   ],
   controllers: [AppController],

@@ -47,25 +47,39 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       this.queue = new Queue(QUEUE_NAME, {
         connection: this.queueConnection,
       });
+      const queue = this.queue;
       this.worker = new Worker(QUEUE_NAME, (job) => this.process(job), {
         connection: this.workerConnection,
       });
       this.worker.on('failed', (job, error) => {
         this.logger.warn(
-          `Background job ${job?.name ?? 'unknown'} failed: ${error.message}`,
+          `Background job ${job?.name ?? 'unknown'} failed: ${
+            error instanceof Error ? error.stack ?? error.message : String(error)
+          }`,
         );
       });
 
-      await this.queue.upsertJobScheduler(
+      await queue.upsertJobScheduler(
         REFRESH_SCHEDULER,
         { every: REFRESH_INTERVAL_MS },
         { name: 'refresh-canvas-cache', data: {} },
       );
-      await this.queue.add(
-        'refresh-canvas-cache',
-        {},
-        { removeOnComplete: true, removeOnFail: 20 },
-      );
+      // Refresh after startup so the cache build never races database
+      // initialization (and the scheduler's own cadence handles steady state).
+      setTimeout(() => {
+        void queue
+          .add('refresh-canvas-cache', {}, {
+            removeOnComplete: true,
+            removeOnFail: 20,
+          })
+          .catch((error: unknown) => {
+            this.logger.warn(
+              `Could not enqueue initial cache refresh: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+          });
+      }, 2_000);
       this.logger.log('Canvas maintenance background job scheduled');
     } catch (error) {
       this.logger.warn(

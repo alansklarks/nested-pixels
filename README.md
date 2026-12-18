@@ -52,11 +52,10 @@ A real-time multiplayer pixel canvas in the spirit of Reddit's r/Place: one shar
 - Deterministic daily challenges with per-user progress and an 11-item achievement
   catalog unlocked by placement milestones; unlocks are returned with each placement.
 
-The MVP rules from `PLAN.md` are covered. All roadmap phases (1–6) are
-implemented, including Phase 5's statistics/leaderboards, pixel history and
-replay, teams, competitions, daily challenges and achievements. Multiple
-canvases, advanced analytics, admin tooling and complex anti-cheat remain
-intentionally deferred.
+The MVP rules are covered. All phases (1–6) are implemented, including
+statistics/leaderboards, pixel history and replay, teams, competitions, daily
+challenges and achievements. Multiple canvases, advanced analytics, admin
+tooling and complex anti-cheat remain intentionally deferred.
 
 ## Quick start with Docker
 
